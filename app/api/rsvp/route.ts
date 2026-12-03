@@ -1,43 +1,27 @@
 import { getDb } from "../../../db";
-import { replies } from "../../../db/schema";
-
-const uuid = /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i;
+import { replies, visits } from "../../../db/schema";
+import { cleanName, counts, json, readSubmission } from "../submissions";
 
 export async function POST(request: Request) {
-  if (
-    request.headers.get("sec-fetch-site") === "cross-site" ||
-    !request.headers.get("content-type")?.toLowerCase().startsWith("application/json")
-  ) {
-    return Response.json({ error: "invalid_request" }, { status: 400 });
+  const payload = await readSubmission(request);
+  if (!payload) return json({ error: "invalid_request" }, 400);
+  const { id, attendance } = payload;
+  if (attendance !== "yes" && attendance !== "no") return json({ error: "invalid_response" }, 400);
+
+  const name = attendance === "yes" ? cleanName(payload.name) : "";
+  const children = attendance === "yes" ? payload.children : 0;
+  if (attendance === "yes" && (name.length < 2 || name.length > 80)) {
+    return json({ error: "invalid_response" }, 400);
+  }
+  if (children != null && (typeof children !== "number" || !Number.isInteger(children) || children < 0 || children > 100)) {
+    return json({ error: "invalid_response" }, 400);
   }
 
-  let payload: unknown;
-  try {
-    const body = await request.text();
-    if (body.length > 2000) return Response.json({ error: "invalid_request" }, { status: 400 });
-    payload = JSON.parse(body);
-  } catch {
-    return Response.json({ error: "invalid_request" }, { status: 400 });
-  }
-
-  if (!payload || typeof payload !== "object") {
-    return Response.json({ error: "invalid_request" }, { status: 400 });
-  }
-
-  const { id, name, attendance, children } = payload as Record<string, unknown>;
-  const cleanName = typeof name === "string" ? name.trim().replace(/\s+/g, " ") : "";
-
-  if (
-    typeof id !== "string" || !uuid.test(id) ||
-    cleanName.length < 2 || cleanName.length > 80 ||
-    (attendance !== "yes" && attendance !== "no") ||
-    typeof children !== "number" || !Number.isInteger(children) || children < 0 || children > 100 ||
-    (attendance === "no" && children !== 0)
-  ) {
-    return Response.json({ error: "invalid_response" }, { status: 400 });
-  }
-
-  const response = { name: cleanName, attendance, children, updatedAt: new Date().toISOString() } as const;
-  await getDb().insert(replies).values({ id, ...response }).onConflictDoUpdate({ target: replies.id, set: response });
-  return Response.json({ saved: true }, { headers: { "Cache-Control": "no-store" } });
+  const response = { name, attendance, children: children ?? -1, updatedAt: new Date().toISOString() } as const;
+  const db = getDb();
+  await db.batch([
+    db.insert(visits).values({ id }).onConflictDoNothing(),
+    db.insert(replies).values({ id, ...response }).onConflictDoUpdate({ target: replies.id, set: response }),
+  ]);
+  return json({ saved: true, stats: await counts() });
 }

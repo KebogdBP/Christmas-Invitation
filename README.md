@@ -4,14 +4,14 @@
 Семейное онлайн-приглашение с акварельными иллюстрациями</p>
 
 <p align="center">
-  <a href="https://rozhdestvo-timashevsk-2026.kropsoft-corp.chatgpt.site/">
+  <a href="https://zvezda-rozhdestva.tail3b711c.ts.net/">
     <img src="public/story/invitation26.jpg" alt="Открытка с рождественским вертепом, ангелом, пастухами и мудрецами" width="350" height="525">
   </a>
 </p>
 
 <p align="center"><strong>24 декабря 2026 · 18:00 МСК</strong><br>Тимашевск, ул. Шияна, 54</p>
 
-<p align="center"><a href="https://rozhdestvo-timashevsk-2026.kropsoft-corp.chatgpt.site/"><strong>Открыть приглашение ↗</strong></a></p>
+<p align="center"><a href="https://zvezda-rozhdestva.tail3b711c.ts.net/"><strong>Открыть приглашение ↗</strong></a></p>
 
 ## Что внутри
 
@@ -43,6 +43,7 @@ npm run dev
 ```sh
 npm run build
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_rsvp.sql
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0001_visits_and_callbacks.sql
 ```
 
 Для входа на локальную страницу [`/organizer`](http://localhost:5173/organizer) задайте свой ключ в переменной `RSVP_ORGANIZER_KEY` в файле `.dev.vars` и перезапустите сервер.
@@ -57,3 +58,4 @@ node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1
 | [`public/story/`](public/story/) | Открытки и акварельные иллюстрации |
 | [`public/invitation.js`](public/invitation.js) | Таймер, викторина и форма ответа |
 | [`db/`](db/) и [`drizzle/`](drizzle/) | Схема и миграция базы ответов |
+| [`deploy/pi/`](deploy/pi/) | Сервер и инструкция для Raspberry Pi |

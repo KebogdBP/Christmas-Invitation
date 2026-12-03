@@ -1,7 +1,8 @@
 import { env } from "cloudflare:workers";
-import { desc } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { getDb } from "../../../db";
-import { replies } from "../../../db/schema";
+import { callbackRequests, replies } from "../../../db/schema";
+import { counts } from "../submissions";
 
 const headers = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" };
 
@@ -21,12 +22,22 @@ export async function GET(request: Request) {
     return Response.json({ error: "unauthorized" }, { status: 401, headers });
   }
 
-  const rows = await getDb().select({
-    name: replies.name,
-    attendance: replies.attendance,
-    children: replies.children,
-    updatedAt: replies.updatedAt,
-  }).from(replies).orderBy(desc(replies.updatedAt));
+  const db = getDb();
+  const [rows, callbacks, stats] = await Promise.all([
+    db.select({
+      name: replies.name,
+      attendance: replies.attendance,
+      children: sql<number | null>`nullif(${replies.children}, -1)`,
+      updatedAt: replies.updatedAt,
+    }).from(replies).where(eq(replies.attendance, "yes")).orderBy(desc(replies.updatedAt)),
+    db.select({
+      name: callbackRequests.name,
+      phone: callbackRequests.phone,
+      createdAt: callbackRequests.createdAt,
+      maxSentAt: callbackRequests.maxSentAt,
+    }).from(callbackRequests).orderBy(desc(callbackRequests.createdAt)),
+    counts(),
+  ]);
 
-  return Response.json({ rows }, { headers });
+  return Response.json({ rows, callbacks, stats, maxConfigured: false }, { headers });
 }

@@ -1,0 +1,13 @@
+[Unit]
+Description=Back up Christmas invitation replies
+
+[Service]
+Type=oneshot
+User=kebogd
+Group=kebogd
+WorkingDirectory=/srv/christmas-invitation
+ExecStart=/usr/bin/python3 /srv/christmas-invitation/backup.py
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/srv/christmas-invitation/data

@@ -144,10 +144,51 @@ quizNext.addEventListener("click", () => {
 });
 showQuestion();
 
+const replyKey = "christmas-invitation-2026-reply";
+const visitorKey = "christmas-invitation-2026-visitor";
+const counter = document.querySelector("#visit-counter");
+let reply;
+let storedVisitor;
+try {
+  reply = JSON.parse(localStorage.getItem(replyKey));
+  storedVisitor = localStorage.getItem(visitorKey);
+} catch {
+  // Private browsing can disable device storage.
+}
+const visitorId = reply?.id || storedVisitor || crypto.randomUUID();
+try {
+  localStorage.setItem(visitorKey, visitorId);
+} catch {
+  // This visit can still be counted.
+}
+
+async function post(path, body) {
+  const result = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    signal: AbortSignal.timeout(10000),
+    body: JSON.stringify(body),
+  });
+  if (!result.ok) throw new Error("Request was not saved");
+  return result.json();
+}
+
+function showStats(stats) {
+  if (!stats) return;
+  counter.textContent = [stats.visitors, stats.yes, stats.no].join("/");
+  counter.setAttribute("aria-label", `Посетителей: ${stats.visitors}, буду: ${stats.yes}, не буду: ${stats.no}`);
+  counter.title = "Посетители / Буду / Не буду";
+  counter.hidden = false;
+}
+
+let responseSaved = false;
+post("/api/visit", { id: visitorId }).then(({ stats }) => {
+  if (!responseSaved) showStats(stats);
+}).catch(() => {});
+
 const dialog = document.querySelector("#rsvp-dialog");
 const form = document.querySelector("#rsvp-form");
 const nameInput = document.querySelector("#rsvp-name");
-const childrenField = document.querySelector("#children-field");
 const childrenInput = document.querySelector("#rsvp-children");
 const extraField = document.querySelector("#extra-children-field");
 const extraInput = document.querySelector("#rsvp-extra-children");
@@ -155,39 +196,55 @@ const dismiss = document.querySelector("#rsvp-dismiss");
 const submit = document.querySelector("#rsvp-submit");
 const errorMessage = document.querySelector("#rsvp-error");
 const confirmation = document.querySelector("#rsvp-confirmation");
-const replyKey = "christmas-invitation-2026-reply";
-
-let attendance;
-let reply;
-
-try {
-  reply = JSON.parse(localStorage.getItem(replyKey));
-} catch {
-  // The form can still submit when device storage is unavailable.
-}
+const yesButton = document.querySelector('[data-reply="yes"]');
+const noButton = document.querySelector('[data-reply="no"]');
+const declineMessage = "Нам жаль оставить Вас без Подарка! Будем надеяться, что Вы передумаете";
 
 function updateExtraField() {
-  const show = attendance === "yes" && childrenInput.value === "other";
+  const show = childrenInput.value === "other";
   extraField.hidden = !show;
   extraInput.required = show;
   extraInput.disabled = !show;
 }
 
-document.querySelectorAll("[data-reply]").forEach((button) => {
-  button.addEventListener("click", () => {
-    attendance = button.dataset.reply;
-    const attends = attendance === "yes";
-    document.querySelector("#rsvp-dialog-title").textContent = attends ? "До встречи на празднике!" : "Спасибо, что сообщили";
-    nameInput.value = reply?.name ?? "";
-    childrenInput.value = reply?.attendance === "yes" ? (reply.children > 10 ? "other" : String(reply.children)) : "";
-    extraInput.value = reply?.children > 10 ? String(reply.children) : "";
-    childrenField.hidden = !attends;
-    childrenInput.required = attends;
-    childrenInput.disabled = !attends;
-    updateExtraField();
-    errorMessage.hidden = true;
-    dialog.showModal();
-  });
+function announceReply(message) {
+  confirmation.hidden = false;
+  confirmation.textContent = message;
+}
+
+async function saveReply(fields) {
+  const response = { id: visitorId, ...fields };
+  const { stats } = await post("/api/rsvp", response);
+  responseSaved = true;
+  showStats(stats);
+  reply = response;
+  try {
+    localStorage.setItem(replyKey, JSON.stringify(reply));
+  } catch {
+    // The server has already saved the response.
+  }
+}
+
+yesButton.addEventListener("click", () => {
+  nameInput.value = reply?.name ?? "";
+  const children = reply?.attendance === "yes" ? reply.children : null;
+  childrenInput.value = children == null ? "" : children > 10 ? "other" : String(children);
+  extraInput.value = children > 10 ? String(children) : "";
+  updateExtraField();
+  errorMessage.hidden = true;
+  dialog.showModal();
+});
+
+noButton.addEventListener("click", async () => {
+  announceReply(declineMessage);
+  yesButton.disabled = noButton.disabled = true;
+  try {
+    await saveReply({ attendance: "no" });
+  } catch {
+    announceReply(`${declineMessage} Ответ пока не сохранился. Попробуйте ещё раз.`);
+  } finally {
+    yesButton.disabled = noButton.disabled = false;
+  }
 });
 
 childrenInput.addEventListener("change", updateExtraField);
@@ -196,7 +253,6 @@ dialog.addEventListener("cancel", (event) => {
   if (submit.disabled) event.preventDefault();
 });
 
-let responseId;
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (submit.disabled) return;
@@ -209,35 +265,79 @@ form.addEventListener("submit", async (event) => {
     return;
   }
 
-  responseId ||= reply?.id || crypto.randomUUID();
-  const children = attendance === "no" ? 0 : Number(childrenInput.value === "other" ? extraInput.value : childrenInput.value);
-  const response = { id: responseId, name, attendance, children };
-  submit.disabled = true;
-  dismiss.disabled = true;
+  const quantity = childrenInput.value === "other" ? extraInput.value : childrenInput.value;
+  submit.disabled = dismiss.disabled = true;
   submit.textContent = "Отправляем…";
-
   try {
-    const result = await fetch("/api/rsvp", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(response),
-    });
-    if (!result.ok) throw new Error("Response was not saved");
-    reply = response;
-    try {
-      localStorage.setItem(replyKey, JSON.stringify(reply));
-    } catch {
-      // The server has already saved the response.
-    }
+    await saveReply({ name, attendance: "yes", children: quantity === "" ? null : Number(quantity) });
     dialog.close();
-    confirmation.textContent = attendance === "yes" ? "Ответ получен. Ждём вас на празднике!" : "Ответ получен. Спасибо, что сообщили!";
-    confirmation.hidden = false;
+    announceReply("Ответ получен. Ждём вас на празднике!");
   } catch {
     errorMessage.textContent = "Не удалось отправить ответ. Попробуйте ещё раз.";
     errorMessage.hidden = false;
   } finally {
-    submit.disabled = false;
-    dismiss.disabled = false;
+    submit.disabled = dismiss.disabled = false;
     submit.textContent = "Отправить ответ";
+  }
+});
+
+const callbackDialog = document.querySelector("#callback-dialog");
+const callbackForm = document.querySelector("#callback-form");
+const callbackOpen = document.querySelector("#callback-open");
+const callbackDismiss = document.querySelector("#callback-dismiss");
+const callbackSubmit = document.querySelector("#callback-submit");
+const callbackName = document.querySelector("#callback-name");
+const callbackPhone = document.querySelector("#callback-phone");
+const callbackError = document.querySelector("#callback-error");
+const callbackConfirmation = document.querySelector("#callback-confirmation");
+const callbackMax = document.querySelector("#callback-max");
+let callbackId;
+let callbackMessage;
+
+callbackOpen.addEventListener("click", () => {
+  callbackError.hidden = true;
+  callbackDialog.showModal();
+});
+callbackDismiss.addEventListener("click", () => callbackDialog.close());
+callbackDialog.addEventListener("cancel", (event) => {
+  if (callbackSubmit.disabled) event.preventDefault();
+});
+callbackMax.addEventListener("click", () => {
+  if (callbackMessage) navigator.clipboard?.writeText(callbackMessage).catch(() => {});
+});
+
+callbackForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (callbackSubmit.disabled) return;
+  callbackError.hidden = true;
+  const name = callbackName.value.trim().replace(/\s+/g, " ");
+  const phone = callbackPhone.value.trim();
+  if (name.length < 2 || !/^\+?[\d ().-]+$/.test(phone) || !/^\d{10,15}$/.test(phone.replace(/\D/g, ""))) {
+    callbackError.textContent = name.length < 2 ? "Пожалуйста, введите ваше имя." : "Проверьте номер телефона.";
+    callbackError.hidden = false;
+    (name.length < 2 ? callbackName : callbackPhone).focus();
+    return;
+  }
+
+  const fields = JSON.stringify({ name, phone });
+  if (callbackId?.fields !== fields) callbackId = { fields, id: crypto.randomUUID() };
+  callbackSubmit.disabled = callbackDismiss.disabled = true;
+  callbackSubmit.textContent = "Отправляем…";
+  try {
+    const result = await post("/api/callback", { id: callbackId.id, name, phone });
+    callbackMessage = `Здравствуйте! Хочу узнать больше о Христе. Меня зовут ${name}. Мой телефон: ${phone}.`;
+    callbackConfirmation.hidden = false;
+    callbackConfirmation.textContent = "Спасибо! Мы получили вашу заявку и перезвоним вам.";
+    callbackMax.hidden = result.maxConfigured === true;
+    if (!navigator.clipboard) callbackMax.textContent = "Написать нам в MAX";
+    callbackDialog.close();
+    callbackForm.reset();
+    callbackId = undefined;
+  } catch {
+    callbackError.textContent = "Не удалось сохранить заявку. Попробуйте ещё раз или напишите нам в MAX.";
+    callbackError.hidden = false;
+  } finally {
+    callbackSubmit.disabled = callbackDismiss.disabled = false;
+    callbackSubmit.textContent = "Попросить перезвонить";
   }
 });

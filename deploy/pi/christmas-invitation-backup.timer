@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily backup of Christmas invitation replies
+
+[Timer]
+OnCalendar=*-*-* 03:21:00
+Persistent=true
+Unit=christmas-invitation-backup.service
+
+[Install]
+WantedBy=timers.target

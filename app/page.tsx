@@ -3,6 +3,14 @@ import { chapters } from "./story";
 
 const eventDate = "2026-12-24T18:00:00+03:00";
 const address = "Тимашевск, ул. Шияна, 54";
+const maxUrl = "https://max.ru/u/f9LHodD0cOIm1VOI0UyxnY32FV2oBTsNDioJoWdtLXgJ8Wo4sdnCljFQpsQ";
+const contacts = [
+  { icon: "phone", label: "Позвонить", href: "tel:+79189815890" },
+  { icon: "sms", label: "СМС", href: "sms:+79189815890" },
+  { icon: "email", label: "Почта", href: "mailto:batvamail@gmail.com" },
+  { icon: "telegram", label: "Telegram", href: "https://t.me/stranitsapastora" },
+  { icon: "max", label: "MAX", href: maxUrl },
+];
 
 function Star({ className = "" }: { className?: string }) {
   return <span aria-hidden="true" className={`star ${className}`} />;
@@ -16,16 +24,6 @@ export default function Invitation() {
   return (
     <>
       <a className="skip-link" href="#main">К приглашению</a>
-      <header className="site-header" id="top">
-        <div className="wrap header-inner">
-          <a className="wordmark" href="#top"><Star /> Рождество в Тимашевске</a>
-          <nav aria-label="Разделы приглашения">
-            <a className="nav-secondary" href="#story">История</a>
-            <a className="nav-secondary" href="#quiz">Викторина</a>
-            <a className="button button-small button-outline" href="#rsvp">Ответить</a>
-          </nav>
-        </div>
-      </header>
       <main id="main">
         <section className="hero" aria-labelledby="invitation-title">
           <div className="wrap hero-inner">
@@ -74,6 +72,10 @@ export default function Invitation() {
               <Star />
               <h3>Какой ты дашь Ему ответ?</h3>
               <p>Приди к Нему и поклонись, как когда-то пришли пастухи и мудрецы!</p>
+              <button className="button button-primary" type="button" id="callback-open">Хочу узнать больше</button>
+              <p className="callback-confirmation" id="callback-confirmation" role="status" hidden></p>
+              <a className="callback-direct" id="callback-max" href={maxUrl} target="_blank" rel="noopener noreferrer" hidden>Скопировать заявку и открыть MAX</a>
+              <noscript><a href={maxUrl}>Написать нам в MAX</a></noscript>
             </div>
           </div>
         </section>
@@ -133,21 +135,30 @@ export default function Invitation() {
 
       <footer className="closing">
         <Watercolor image="christmas-play-invitation" alt="Рождественская открытка с Младенцем Христом, пастухами и мудрецами под Вифлеемской звездой" className="closing-card" />
+        <nav className="contact-links" aria-label="Как с нами связаться">
+          {contacts.map(({ icon, label, href }) => (
+            <a className="contact-link" key={icon} href={href}>
+              <img src={`/contacts/${icon}.webp`} alt="" width={128} height={128} loading="lazy" />
+              <span>{label}</span>
+            </a>
+          ))}
+        </nav>
+        <p className="visit-counter" id="visit-counter" hidden></p>
       </footer>
 
       <dialog className="rsvp-dialog" id="rsvp-dialog" aria-labelledby="rsvp-dialog-title">
-        <form id="rsvp-form">
+        <form id="rsvp-form" method="dialog">
           <button className="close-button" type="button" id="rsvp-dismiss" aria-label="Закрыть">×</button>
           <Star />
-          <h2 id="rsvp-dialog-title">Подтвердите ответ</h2>
+          <h2 id="rsvp-dialog-title">До встречи на празднике!</h2>
           <label className="field">
-            <span>Ваше имя и фамилия</span>
-            <input id="rsvp-name" name="name" type="text" autoComplete="name" required minLength={2} maxLength={80} />
+            <span>Ваше имя</span>
+            <input id="rsvp-name" name="name" type="text" autoComplete="given-name" required minLength={2} maxLength={80} />
           </label>
-          <label className="field" id="children-field">
-            <span>Сколько детей будет с вами?</span>
-            <select id="rsvp-children" name="children" required defaultValue="" aria-describedby="gift-note">
-              <option value="" disabled>Выберите количество</option>
+          <label className="field">
+            <span>Сколько детей будет с вами? <span className="field-note">(необязательно)</span></span>
+            <select id="rsvp-children" name="children" defaultValue="" aria-describedby="gift-note">
+              <option value="">Укажу позже</option>
               <option value="0">Приду без детей</option>
               {Array.from({ length: 10 }, (_, index) => <option key={index} value={index + 1}>{index + 1}</option>)}
               <option value="other">Больше 10</option>
@@ -160,6 +171,26 @@ export default function Invitation() {
           </label>
           <button className="button button-primary" type="submit" id="rsvp-submit">Отправить ответ</button>
           <p className="form-error" id="rsvp-error" role="alert" hidden></p>
+        </form>
+      </dialog>
+
+      <dialog className="rsvp-dialog" id="callback-dialog" aria-labelledby="callback-dialog-title">
+        <form id="callback-form" method="dialog">
+          <button className="close-button" type="button" id="callback-dismiss" aria-label="Закрыть">×</button>
+          <Star />
+          <h2 id="callback-dialog-title">Хочу узнать больше</h2>
+          <p>Оставьте имя и телефон. Мы позвоним вам, чтобы поговорить о Христе.</p>
+          <label className="field">
+            <span>Ваше имя</span>
+            <input id="callback-name" name="name" type="text" autoComplete="given-name" required minLength={2} maxLength={80} />
+          </label>
+          <label className="field">
+            <span>Номер телефона</span>
+            <input id="callback-phone" name="phone" type="tel" autoComplete="tel" required maxLength={30} placeholder="+7 (___) ___-__-__" />
+          </label>
+          <button className="button button-primary" type="submit" id="callback-submit">Попросить перезвонить</button>
+          <p className="form-error" id="callback-error" role="alert" hidden></p>
+          <a className="callback-direct" href={maxUrl}>Написать нам в MAX</a>
         </form>
       </dialog>
       <Script src="/invitation.js" strategy="afterInteractive" />

@@ -40,6 +40,9 @@ yarn-error.log*
 /.codex/
 /outputs/
 /work/
+/deploy/pi/site/
+__pycache__/
+*.pyc
 
 # OS metadata
 .DS_Store
