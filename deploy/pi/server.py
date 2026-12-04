@@ -141,37 +141,46 @@ class Handler(BaseHTTPRequestHandler):
     def json_response(self, status: int, payload: dict) -> None:
         self.send_body(status, json.dumps(payload, ensure_ascii=False).encode(), "application/json; charset=utf-8")
 
+    def organizer_authorized(self) -> bool:
+        supplied = self.headers.get("Authorization", "").encode()
+        expected = f"Bearer {ORGANIZER_KEY}".encode()
+        return bool(ORGANIZER_KEY) and hmac.compare_digest(supplied, expected)
+
+    def send_dashboard(self) -> None:
+        with closing(db()) as connection:
+            connection.execute("BEGIN")
+            rows = connection.execute(
+                "SELECT id, name, attendance, nullif(children, -1) AS children, updated_at AS updatedAt "
+                "FROM replies ORDER BY updated_at DESC"
+            ).fetchall()
+            callbacks = connection.execute(
+                "SELECT id, name, phone, created_at AS createdAt, max_sent_at AS maxSentAt "
+                "FROM callback_requests ORDER BY created_at DESC"
+            ).fetchall()
+            stats = counts(connection)
+        self.json_response(200, {
+            "rows": [dict(row) for row in rows], "stats": stats,
+            "callbacks": [dict(row) for row in callbacks], "maxConfigured": MAX_CONFIGURED,
+        })
+
     def do_HEAD(self) -> None:
         self.do_GET()
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
         if path == "/api/organizer":
-            supplied = self.headers.get("Authorization", "").encode()
-            expected = f"Bearer {ORGANIZER_KEY}".encode()
-            if not hmac.compare_digest(supplied, expected):
+            if not self.organizer_authorized():
                 return self.json_response(401, {"error": "unauthorized"})
-            with closing(db()) as connection:
-                rows = connection.execute(
-                    "SELECT name, attendance, nullif(children, -1) AS children, updated_at AS updatedAt "
-                    "FROM replies WHERE attendance = 'yes' ORDER BY updated_at DESC"
-                ).fetchall()
-                callbacks = connection.execute(
-                    "SELECT name, phone, created_at AS createdAt, max_sent_at AS maxSentAt "
-                    "FROM callback_requests ORDER BY created_at DESC"
-                ).fetchall()
-                stats = counts(connection)
-            return self.json_response(200, {
-                "rows": [dict(row) for row in rows], "stats": stats,
-                "callbacks": [dict(row) for row in callbacks], "maxConfigured": MAX_CONFIGURED,
-            })
+            return self.send_dashboard()
         if path == "/api/stats":
             with closing(db()) as connection:
                 return self.json_response(200, {"stats": counts(connection)})
         if path.startswith("/api/"):
             return self.json_response(404, {"error": "not_found"})
 
-        if path in ("/", "/organizer", "/organizer/"):
+        if path in ("/admin", "/admin/"):
+            filename = "admin.html"
+        elif path in ("/", "/organizer", "/organizer/"):
             filename = "organizer.html" if path.startswith("/organizer") else "index.html"
         else:
             filename = unquote(path).lstrip("/")
@@ -189,10 +198,7 @@ class Handler(BaseHTTPRequestHandler):
         cache = "public, max-age=31536000, immutable" if filename.startswith("_next/static/") else "no-store"
         self.send_body(200, body, mime, cache)
 
-    def do_POST(self) -> None:
-        path = urlsplit(self.path).path
-        if path not in ("/api/rsvp", "/api/visit", "/api/callback"):
-            return self.json_response(404, {"error": "not_found"})
+    def read_submission(self) -> dict | None:
         origin = self.headers.get("Origin")
         if (
             self.headers.get("Sec-Fetch-Site") == "cross-site"
@@ -200,19 +206,78 @@ class Handler(BaseHTTPRequestHandler):
             or self.headers.get("Content-Type", "").partition(";")[0].strip().lower() != "application/json"
             or self.headers.get("Transfer-Encoding")
         ):
-            return self.json_response(400, {"error": "invalid_request"})
+            return None
         try:
             length = int(self.headers.get("Content-Length", "-1"))
             if not 0 < length <= 2000:
                 raise ValueError("invalid length")
             payload = json.loads(self.rfile.read(length))
         except (ValueError, RecursionError):
-            return self.json_response(400, {"error": "invalid_request"})
+            return None
         if not isinstance(payload, dict):
-            return self.json_response(400, {"error": "invalid_request"})
+            return None
         record_id = payload.get("id")
         if not isinstance(record_id, str) or not UUID.fullmatch(record_id):
-            return self.json_response(400, {"error": "invalid_response"})
+            return None
+        return payload
+
+    def do_PATCH(self) -> None:
+        if urlsplit(self.path).path != "/api/organizer":
+            return self.json_response(404, {"error": "not_found"})
+        if not self.organizer_authorized():
+            return self.json_response(401, {"error": "unauthorized"})
+        payload = self.read_submission()
+        if payload is None:
+            return self.json_response(400, {"error": "invalid_request"})
+
+        kind = payload.get("kind")
+        name = clean_name(payload.get("name"))
+        if name and not 2 <= len(name) <= 80:
+            return self.json_response(400, {"error": "invalid_name"})
+
+        with closing(db()) as connection, connection:
+            if kind == "reply":
+                attendance = payload.get("attendance")
+                children = payload.get("children")
+                updated = payload.get("previousUpdatedAt")
+                if attendance not in ("yes", "no") or not isinstance(updated, str):
+                    return self.json_response(400, {"error": "invalid_response"})
+                if attendance == "yes" and not name:
+                    return self.json_response(400, {"error": "invalid_name"})
+                if children is not None and (type(children) is not int or not 0 <= children <= 100):
+                    return self.json_response(400, {"error": "invalid_children"})
+                if attendance == "no":
+                    children = 0
+                row = connection.execute(
+                    "UPDATE replies SET name=?, attendance=?, children=?, updated_at=? WHERE id=? AND updated_at=?",
+                    (name, attendance, -1 if children is None else children, timestamp(), payload["id"], updated),
+                )
+            elif kind == "callback":
+                phone = clean_phone(payload.get("phone"))
+                previous_name = payload.get("previousName")
+                previous_phone = payload.get("previousPhone")
+                if not name:
+                    return self.json_response(400, {"error": "invalid_name"})
+                if not phone or not isinstance(previous_name, str) or not isinstance(previous_phone, str):
+                    return self.json_response(400, {"error": "invalid_phone"})
+                row = connection.execute(
+                    "UPDATE callback_requests SET name=?, phone=? WHERE id=? AND name=? AND phone=?",
+                    (name, phone, payload["id"], previous_name, previous_phone),
+                )
+            else:
+                return self.json_response(400, {"error": "invalid_request"})
+            if row.rowcount == 0:
+                return self.json_response(409, {"error": "stale_record"})
+        self.send_dashboard()
+
+    def do_POST(self) -> None:
+        path = urlsplit(self.path).path
+        if path not in ("/api/rsvp", "/api/visit", "/api/callback"):
+            return self.json_response(404, {"error": "not_found"})
+        payload = self.read_submission()
+        if payload is None:
+            return self.json_response(400, {"error": "invalid_request"})
+        record_id = payload["id"]
         if path == "/api/visit":
             with closing(db()) as connection, connection:
                 connection.execute("INSERT OR IGNORE INTO visits (id) VALUES (?)", (record_id,))

@@ -135,15 +135,17 @@ export default function Invitation() {
 
       <footer className="closing">
         <Watercolor image="christmas-play-invitation" alt="Рождественская открытка с Младенцем Христом, пастухами и мудрецами под Вифлеемской звездой" className="closing-card" />
-        <nav className="contact-links" aria-label="Как с нами связаться">
+        <nav className="contact-links" id="contacts" aria-label="Как с нами связаться">
           {contacts.map(({ icon, label, href }) => (
-            <a className="contact-link" key={icon} href={href}>
+            <a className="contact-link" key={icon} href={href} aria-label={label} title={label}>
               <img src={`/contacts/${icon}.webp`} alt="" width={128} height={128} loading="lazy" />
-              <span>{label}</span>
             </a>
           ))}
         </nav>
-        <p className="visit-counter" id="visit-counter" hidden></p>
+        <div className="footer-meta">
+          <a className="footer-admin" href="/admin">Админка</a>
+          <p className="visit-counter" id="visit-counter" hidden></p>
+        </div>
       </footer>
 
       <dialog className="rsvp-dialog" id="rsvp-dialog" aria-labelledby="rsvp-dialog-title">

@@ -46,7 +46,7 @@ node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0001_visits_and_callbacks.sql
 ```
 
-Для входа на локальную страницу [`/organizer`](http://localhost:5173/organizer) задайте свой ключ в переменной `RSVP_ORGANIZER_KEY` в файле `.dev.vars` и перезапустите сервер.
+Для входа в локальную [панель организатора](http://localhost:5173/admin) задайте свой ключ в переменной `RSVP_ORGANIZER_KEY` в файле `.dev.vars` и перезапустите сервер.
 
 ## Как устроен проект
 

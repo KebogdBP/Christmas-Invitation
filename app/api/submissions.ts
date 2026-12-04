@@ -29,6 +29,14 @@ export function cleanName(value: unknown) {
   return typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
 }
 
+export function cleanPhone(value: unknown) {
+  if (typeof value !== "string" || !/^\+?[0-9 ().-]{10,30}$/.test(value)) return "";
+  let digits = value.replace(/\D/g, "");
+  if (digits.length < 10 || digits.length > 15) return "";
+  if (!value.startsWith("+") && /^8\d{10}$/.test(digits)) digits = "7" + digits.slice(1);
+  return value.startsWith("+") || /^7\d{10}$/.test(digits) ? "+" + digits : digits;
+}
+
 export async function counts() {
   const [stats] = await getDb().select({
     visitors: sql<number>`(SELECT count(*) FROM ${visits})`,
